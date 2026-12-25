@@ -56,6 +56,12 @@ var _swing_timer: float = 0.0
 var _land_squash_timer: float = 0.0
 var _was_airborne: bool = false
 
+## HDモデル自動差し替えスロット（game/assets/models/hd/player_<job>.glb があれば優先表示！）
+var _hd_model_root: Node3D = null
+var _hd_anim_player: AnimationPlayer = null
+var _hd_loaded_job: String = ""
+var _using_hd_model: bool = false
+
 static func instantiate_glb(res_path: String) -> Node3D:
 	if not _glb_cache.has(res_path):
 		if ResourceLoader.exists(res_path):
@@ -67,6 +73,77 @@ static func instantiate_glb(res_path: String) -> Node3D:
 		var inst := scene.instantiate()
 		if inst is Node3D:
 			return inst as Node3D
+	return null
+
+## どんなサイズ・原点のAI製 .glb でも地面 y=0 に立ち狙った身長へ自動正規化するヘルパー
+static func normalize_glb_to_height(model_root: Node3D, target_height: float) -> void:
+	if model_root == null:
+		return
+	var state := {"has": false, "min": Vector3.ZERO, "max": Vector3.ZERO}
+	_accumulate_aabb(model_root, Transform3D.IDENTITY, state)
+	if not bool(state["has"]):
+		return
+	var min_v: Vector3 = state["min"]
+	var max_v: Vector3 = state["max"]
+	var size_y: float = maxf(0.001, max_v.y - min_v.y)
+	var s: float = target_height / size_y
+	model_root.scale = Vector3.ONE * s
+	model_root.position.y = -min_v.y * s
+
+static func _accumulate_aabb(node: Node, parent_xform: Transform3D, state: Dictionary) -> void:
+	var cur_xform := parent_xform
+	if node is Node3D and node.get_parent() != null and parent_xform != Transform3D.IDENTITY:
+		cur_xform = parent_xform * (node as Node3D).transform
+	elif node is Node3D and parent_xform == Transform3D.IDENTITY and not state["has"]:
+		cur_xform = Transform3D.IDENTITY
+
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var aabb := mi.mesh.get_aabb()
+			for i in range(8):
+				var corner := cur_xform * aabb.get_endpoint(i)
+				if not bool(state["has"]):
+					state["has"] = true
+					state["min"] = corner
+					state["max"] = corner
+				else:
+					state["min"] = (state["min"] as Vector3).min(corner)
+					state["max"] = (state["max"] as Vector3).max(corner)
+
+	for child in node.get_children():
+		var child_xform := cur_xform
+		if child is Node3D:
+			child_xform = cur_xform * (child as Node3D).transform
+		_accumulate_aabb_child(child, child_xform, state)
+
+static func _accumulate_aabb_child(node: Node, cur_xform: Transform3D, state: Dictionary) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var aabb := mi.mesh.get_aabb()
+			for i in range(8):
+				var corner := cur_xform * aabb.get_endpoint(i)
+				if not bool(state["has"]):
+					state["has"] = true
+					state["min"] = corner
+					state["max"] = corner
+				else:
+					state["min"] = (state["min"] as Vector3).min(corner)
+					state["max"] = (state["max"] as Vector3).max(corner)
+	for child in node.get_children():
+		var child_xform := cur_xform
+		if child is Node3D:
+			child_xform = cur_xform * (child as Node3D).transform
+		_accumulate_aabb_child(child, child_xform, state)
+
+static func _find_animation_player(node: Node) -> AnimationPlayer:
+	if node is AnimationPlayer:
+		return node as AnimationPlayer
+	for child in node.get_children():
+		var found := _find_animation_player(child)
+		if found != null:
+			return found
 	return null
 
 func _ready() -> void:
@@ -376,6 +453,38 @@ func _build_arm_mesh(arm_pivot: Node3D, skin_mat: StandardMaterial3D) -> Array:
 func _refresh_appearance() -> void:
 	if _tunic_mesh == null:
 		return
+
+	# 1. HD全身3Dモデル（game/assets/models/hd/player_<job>.glb）があれば自動で最優先表示！
+	var hd_path := "res://assets/models/hd/player_%s.glb" % current_job
+	if ResourceLoader.exists(hd_path):
+		if _hd_loaded_job != current_job or _hd_model_root == null:
+			if _hd_model_root != null:
+				_hd_model_root.queue_free()
+				_hd_model_root = null
+				_hd_anim_player = null
+			_hd_model_root = instantiate_glb(hd_path)
+			if _hd_model_root != null:
+				normalize_glb_to_height(_hd_model_root, 1.68)
+				_visual_pivot.add_child(_hd_model_root)
+				_hd_anim_player = _find_animation_player(_hd_model_root)
+				_hd_loaded_job = current_job
+		_using_hd_model = (_hd_model_root != null)
+	else:
+		if _hd_model_root != null:
+			_hd_model_root.queue_free()
+			_hd_model_root = null
+			_hd_anim_player = null
+			_hd_loaded_job = ""
+		_using_hd_model = false
+
+	# HDモデル表示時はモジュラー積み木パーツを隠す
+	_torso_pivot.visible = not _using_hd_model
+	_left_leg_pivot.visible = not _using_hd_model
+	_right_leg_pivot.visible = not _using_hd_model
+	if _using_hd_model:
+		_update_overhead_labels()
+		return
+
 	var jdata: Dictionary = GameData.JOBS.get(current_job, GameData.JOBS["warrior"])
 	var col: Color = jdata["color"]
 	var cat: String = str(jdata.get("category", "classic"))
@@ -917,6 +1026,35 @@ func _process(delta: float) -> void:
 	var move_dist: float = Vector2(position.x - prev_pos.x, position.z - prev_pos.z).length()
 	var moving: bool = move_dist > 0.004
 
+	# HDモデル（Hunyuan3D / TRELLIS / Mixamo）表示時は AnimationPlayer 自動再生＋簡易バウンス
+	if _using_hd_model:
+		if _swing_timer > 0.0:
+			_swing_timer = maxf(0.0, _swing_timer - delta)
+		if _hd_anim_player != null:
+			var want_key := "attack" if _swing_timer > 0.0 else ("jump" if airborne else ("run" if moving else "idle"))
+			_play_matching_anim(_hd_anim_player, want_key)
+		var hd_bob: float = 0.0
+		if not airborne and moving:
+			_walk_phase += delta * (10.0 if is_crouching else 15.0)
+			hd_bob = absf(sin(_walk_phase)) * (0.05 if is_crouching else 0.10)
+		var hd_scale := Vector3(1.06, 0.72, 1.06) if (is_crouching and not airborne) else Vector3.ONE
+		if _land_squash_timer > 0.0:
+			_land_squash_timer = maxf(0.0, _land_squash_timer - delta)
+			hd_scale = Vector3(1.10, 0.90, 1.10)
+		_visual_pivot.position.y = lerpf(_visual_pivot.position.y, hd_bob, clampf(delta * 16.0, 0.0, 1.0))
+		_visual_pivot.scale = _visual_pivot.scale.lerp(hd_scale, clampf(delta * 18.0, 0.0, 1.0))
+		var y_off_hd: float = -0.35 if (is_crouching and not airborne) else 0.0
+		_name_label.position.y = lerpf(_name_label.position.y, 2.28 + y_off_hd, clampf(delta * 14.0, 0.0, 1.0))
+		_hp_label.position.y = lerpf(_hp_label.position.y, 2.00 + y_off_hd, clampf(delta * 14.0, 0.0, 1.0))
+		_chat_label.position.y = lerpf(_chat_label.position.y, 2.72 + y_off_hd, clampf(delta * 14.0, 0.0, 1.0))
+		if _chat_timer > 0.0:
+			_chat_timer -= delta
+			if _chat_timer <= 0.0 and _chat_label != null:
+				_chat_label.visible = false
+		return
+
+	_visual_pivot.position.y = 0.0
+
 	var target_torso_y: float = 0.40
 	var target_torso_lean: float = 0.0
 	var l_leg_x: float = 0.0
@@ -1001,3 +1139,24 @@ func _process(delta: float) -> void:
 		_chat_timer -= delta
 		if _chat_timer <= 0.0 and _chat_label != null:
 			_chat_label.visible = false
+
+func _play_matching_anim(ap: AnimationPlayer, keyword: String) -> void:
+	var list := ap.get_animation_list()
+	if list.is_empty():
+		return
+	var target: String = ""
+	for anim_name in list:
+		var lower := str(anim_name).to_lower()
+		if keyword == "run" and (lower.contains("run") or lower.contains("walk")):
+			target = str(anim_name)
+			break
+		elif keyword == "attack" and (lower.contains("attack") or lower.contains("slash") or lower.contains("swing")):
+			target = str(anim_name)
+			break
+		elif lower.contains(keyword):
+			target = str(anim_name)
+			break
+	if target.is_empty():
+		return
+	if ap.current_animation != target:
+		ap.play(target)

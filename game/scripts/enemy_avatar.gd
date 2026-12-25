@@ -41,17 +41,27 @@ func _build_meshes() -> void:
 	_body_pivot = Node3D.new()
 	add_child(_body_pivot)
 
-	var glb_path: String = "res://assets/models/enemy_slime_green.glb"
+	var base_name: String = "enemy_slime_green.glb"
+	var target_h: float = 0.62
 	if kind == "golem":
-		glb_path = "res://assets/models/boss_golem.glb"
+		base_name = "boss_golem.glb"
+		target_h = 2.85
 	elif kind == "mushroom":
-		glb_path = "res://assets/models/enemy_mushroom.glb"
+		base_name = "enemy_mushroom.glb"
+		target_h = 1.15
 	elif enemy_name.find("ブルー") != -1:
-		glb_path = "res://assets/models/enemy_slime_blue.glb"
+		base_name = "enemy_slime_blue.glb"
+		target_h = 0.62
 
-	var model := PlayerAvatar.instantiate_glb(glb_path)
+	# game/assets/models/hd/ に同名モデルがあれば自動で最優先ロード＆身長・足元位置を正規化！
+	var hd_path: String = "res://assets/models/hd/" + base_name
+	var glb_path: String = "res://assets/models/" + base_name
+	var use_hd: bool = ResourceLoader.exists(hd_path)
+	var model := PlayerAvatar.instantiate_glb(hd_path if use_hd else glb_path)
 	if model != null:
-		if kind == "slime":
+		if use_hd:
+			PlayerAvatar.normalize_glb_to_height(model, target_h)
+		elif kind == "slime":
 			model.scale = Vector3.ONE * 0.92
 		elif kind == "mushroom":
 			model.scale = Vector3.ONE * 1.05
