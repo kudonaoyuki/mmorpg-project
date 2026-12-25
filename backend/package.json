@@ -1,0 +1,9 @@
+{
+  "name": "mmorpg-backend",
+  "version": "0.1.0",
+  "description": "3D Quarter-View MMORPG Master, Economy & Persistence Backend (Node.js + SQLite)",
+  "type": "module",
+  "scripts": {
+    "start": "node --no-warnings src/server.ts"
+  }
+}

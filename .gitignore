@@ -1,0 +1,16 @@
+# Godot 4 auto-generated cache
+game/.godot/
+game/.import/
+*.translation
+
+# Local SQLite database & WAL files
+backend/data/*.sqlite
+backend/data/*.sqlite-wal
+backend/data/*.sqlite-shm
+backend/node_modules/
+
+# OS & temporary files
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
