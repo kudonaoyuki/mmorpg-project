@@ -48,9 +48,10 @@ var _weapon_node: Node3D
 var _offhand_node: Node3D
 
 var _name_label: Label3D
-var _hp_label: Label3D
+var _hp_bar: OverheadUi.HpBar
 var _chat_label: Label3D
 var _chat_timer: float = 0.0
+const OVERHEAD_Y: float = 2.12
 var _walk_phase: float = 0.0
 var _swing_timer: float = 0.0
 var _land_squash_timer: float = 0.0
@@ -385,27 +386,20 @@ func _build_character_rig() -> void:
 	_head_pivot.add_child(_hair_root)
 
 	# ================== 頭上UIラベル ==================
-	_name_label = Label3D.new()
-	_name_label.position = Vector3(0.0, 2.28, 0.0)
-	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_name_label.font_size = 28
-	_name_label.outline_size = 9
+	_name_label = OverheadUi.make_label(0.30, Color.WHITE, true)
+	_name_label.position = Vector3(0.0, OVERHEAD_Y, 0.0)
+	_name_label.offset = Vector2(0.0, 20.0)
 	add_child(_name_label)
 
-	_hp_label = Label3D.new()
-	_hp_label.position = Vector3(0.0, 2.00, 0.0)
-	_hp_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_hp_label.font_size = 22
-	_hp_label.outline_size = 7
-	_hp_label.modulate = Color(0.45, 1.0, 0.45)
-	add_child(_hp_label)
+	_hp_bar = OverheadUi.HpBar.new(Color(0.36, 0.84, 0.36))
+	_hp_bar.position = Vector3(0.0, OVERHEAD_Y, 0.0)
+	add_child(_hp_bar)
 
-	_chat_label = Label3D.new()
-	_chat_label.position = Vector3(0.0, 2.72, 0.0)
-	_chat_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_chat_label.font_size = 30
-	_chat_label.outline_size = 10
-	_chat_label.modulate = Color(1.0, 0.98, 0.75)
+	_chat_label = OverheadUi.make_label(0.32, Color(1.0, 0.97, 0.72), true)
+	_chat_label.position = Vector3(0.0, OVERHEAD_Y, 0.0)
+	_chat_label.offset = Vector2(0.0, 90.0)
+	_chat_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_chat_label.width = 900.0
 	_chat_label.visible = false
 	add_child(_chat_label)
 
@@ -930,7 +924,7 @@ func _update_overhead_labels() -> void:
 	var stealth_tag: String = " 🥷隠密" if is_crouching else ""
 	_name_label.text = "[Lv.%d %s] %s%s" % [level, short_job, player_name, stealth_tag]
 	_name_label.modulate = Color(1.0, 0.95, 0.55) if is_local else Color(0.88, 0.96, 1.0)
-	_hp_label.text = "HP %d / %d" % [hp, max_hp]
+	_hp_bar.set_values(hp, max_hp)
 
 func apply_state(p_pos: Vector3, p_yaw: float, p_hp: int, p_max_hp: int, p_level: int, p_job: String, p_weapon: String, p_crouching: bool = false) -> void:
 	target_pos = p_pos
@@ -989,17 +983,14 @@ func show_chat_bubble(message: String) -> void:
 	_chat_timer = 5.0
 
 func spawn_floating_text(text: String, color: Color) -> void:
-	var pop := Label3D.new()
+	var pop := OverheadUi.make_label(0.38, color, true)
 	pop.text = text
 	pop.position = Vector3(randf_range(-0.3, 0.3), 2.25, 0.0)
-	pop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	pop.font_size = 32
-	pop.outline_size = 10
-	pop.modulate = color
 	add_child(pop)
 	var tw := create_tween()
 	tw.tween_property(pop, "position:y", 3.3, 0.9)
 	tw.parallel().tween_property(pop, "modulate:a", 0.0, 0.9)
+	tw.parallel().tween_property(pop, "outline_modulate:a", 0.0, 0.9)
 	tw.tween_callback(pop.queue_free)
 
 func _process(delta: float) -> void:
@@ -1044,9 +1035,9 @@ func _process(delta: float) -> void:
 		_visual_pivot.position.y = lerpf(_visual_pivot.position.y, hd_bob, clampf(delta * 16.0, 0.0, 1.0))
 		_visual_pivot.scale = _visual_pivot.scale.lerp(hd_scale, clampf(delta * 18.0, 0.0, 1.0))
 		var y_off_hd: float = -0.35 if (is_crouching and not airborne) else 0.0
-		_name_label.position.y = lerpf(_name_label.position.y, 2.28 + y_off_hd, clampf(delta * 14.0, 0.0, 1.0))
-		_hp_label.position.y = lerpf(_hp_label.position.y, 2.00 + y_off_hd, clampf(delta * 14.0, 0.0, 1.0))
-		_chat_label.position.y = lerpf(_chat_label.position.y, 2.72 + y_off_hd, clampf(delta * 14.0, 0.0, 1.0))
+		_name_label.position.y = lerpf(_name_label.position.y, OVERHEAD_Y + y_off_hd, clampf(delta * 14.0, 0.0, 1.0))
+		_hp_bar.position.y = lerpf(_hp_bar.position.y, OVERHEAD_Y + y_off_hd, clampf(delta * 14.0, 0.0, 1.0))
+		_chat_label.position.y = lerpf(_chat_label.position.y, OVERHEAD_Y + y_off_hd, clampf(delta * 14.0, 0.0, 1.0))
 		if _chat_timer > 0.0:
 			_chat_timer -= delta
 			if _chat_timer <= 0.0 and _chat_label != null:
@@ -1131,9 +1122,9 @@ func _process(delta: float) -> void:
 
 	# 頭上UIの滑らかな高さ追従
 	var y_off: float = -0.32 if (is_crouching and not airborne) else 0.0
-	_name_label.position.y = lerpf(_name_label.position.y, 2.28 + y_off, clampf(delta * 14.0, 0.0, 1.0))
-	_hp_label.position.y = lerpf(_hp_label.position.y, 2.00 + y_off, clampf(delta * 14.0, 0.0, 1.0))
-	_chat_label.position.y = lerpf(_chat_label.position.y, 2.72 + y_off, clampf(delta * 14.0, 0.0, 1.0))
+	_name_label.position.y = lerpf(_name_label.position.y, OVERHEAD_Y + y_off, clampf(delta * 14.0, 0.0, 1.0))
+	_hp_bar.position.y = lerpf(_hp_bar.position.y, OVERHEAD_Y + y_off, clampf(delta * 14.0, 0.0, 1.0))
+	_chat_label.position.y = lerpf(_chat_label.position.y, OVERHEAD_Y + y_off, clampf(delta * 14.0, 0.0, 1.0))
 
 	if _chat_timer > 0.0:
 		_chat_timer -= delta

@@ -107,18 +107,13 @@ func _build_login_screen() -> void:
 			bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			_login_layer.add_child(bg)
 
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.10, 0.16, 0.86)
-	style.border_color = Color(0.95, 0.82, 0.42, 0.90)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(14)
-	style.set_content_margin_all(18)
-
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", style)
+	panel.theme = UiTheme.window()
+	panel.add_theme_stylebox_override("panel", UiTheme.window_frame())
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.position = Vector2(-265, -210)
-	panel.custom_minimum_size = Vector2(530, 420)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	panel.custom_minimum_size = Vector2(520, 0)
 	_login_layer.add_child(panel)
 
 	var vbox := VBoxContainer.new()
@@ -126,13 +121,18 @@ func _build_login_screen() -> void:
 	panel.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "✨ エテルニア・ライフ・オンライン ✨\n— 星降る大樹と多文化の都（全16職業・自由転職MMORPG）—"
+	title.text = "エテルニア・ライフ・オンライン"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.modulate = Color(1.0, 0.94, 0.65)
+	UiTheme.ink(title, UiTheme.HEADING, 28)
 	vbox.add_child(title)
+	var sub := Label.new()
+	sub.text = "星降る大樹と多文化の都 ソラリス"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiTheme.ink(sub, UiTheme.INK_SOFT)
+	vbox.add_child(sub)
 
 	var n_lbl := Label.new()
-	n_lbl.text = "キャラクター名（同じ名前でSQLiteから続きを自動ロード）："
+	n_lbl.text = "キャラクター名（同じ名前なら続きから始まります）"
 	vbox.add_child(n_lbl)
 
 	_name_edit = LineEdit.new()
@@ -140,7 +140,7 @@ func _build_login_screen() -> void:
 	vbox.add_child(_name_edit)
 
 	var j_lbl := Label.new()
-	j_lbl.text = "初期ジョブ選択（新規キャラクターのみ。ゲーム内 [Kキー] で全16職にいつでも自由転職可能）："
+	j_lbl.text = "最初の職業（新しいキャラクターのみ。あとで自由に変えられます）"
 	vbox.add_child(j_lbl)
 
 	_job_option = OptionButton.new()
@@ -154,7 +154,7 @@ func _build_login_screen() -> void:
 	vbox.add_child(_job_option)
 
 	var h_lbl := Label.new()
-	h_lbl.text = "ワールドサーバー接続先："
+	h_lbl.text = "接続先"
 	vbox.add_child(h_lbl)
 
 	_host_edit = LineEdit.new()
@@ -162,7 +162,7 @@ func _build_login_screen() -> void:
 	vbox.add_child(_host_edit)
 
 	var join_btn := Button.new()
-	join_btn.text = "🌐 マルチプレイサーバーに接続してソラリスへ！"
+	join_btn.text = "🌐 みんなの世界に入る"
 	join_btn.custom_minimum_size = Vector2(0, 44)
 	join_btn.pressed.connect(func() -> void:
 		_login_and_enter(false, _selected_job_key())
@@ -170,7 +170,7 @@ func _build_login_screen() -> void:
 	vbox.add_child(join_btn)
 
 	var solo_btn := Button.new()
-	solo_btn.text = "🏠 この画面をホストサーバーにしてすぐ遊ぶ（単体起動用）"
+	solo_btn.text = "🏠 このパソコンだけで遊ぶ"
 	solo_btn.custom_minimum_size = Vector2(0, 38)
 	solo_btn.pressed.connect(func() -> void:
 		_login_and_enter(true, _selected_job_key())
@@ -185,9 +185,9 @@ func _build_login_screen() -> void:
 	vbox.add_child(_offline_btn)
 
 	_status_lbl = Label.new()
-	_status_lbl.text = "準備完了！背景に『星降る大樹の広場』が見えています。"
+	_status_lbl.text = "遊び方を選んでください。"
 	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status_lbl.modulate = Color(0.8, 0.95, 1.0)
+	UiTheme.ink(_status_lbl, UiTheme.INK_SOFT)
 	vbox.add_child(_status_lbl)
 
 func _selected_job_key() -> String:
@@ -285,7 +285,7 @@ func _enter_world(as_listen_host: bool, profile: Dictionary) -> void:
 	if as_listen_host:
 		var err := zone_world.start_listen_host(_server_port, _backend_url, profile)
 		if err != OK and _status_lbl != null:
-			_status_lbl.text = "⚠ 既にポート %d でサーバーが起動中です。『マルチプレイサーバーに接続』を押してください！" % _server_port
+			_status_lbl.text = "⚠ ポート %d はすでに使われています。「みんなの世界に入る」を選んでください。" % _server_port
 	else:
 		var host: String = _host_edit.text.strip_edges() if _host_edit != null else "127.0.0.1"
 		zone_world.join_remote_server(host, _server_port, _backend_url, profile)

@@ -14,6 +14,7 @@ var alive: bool = true
 var target_pos: Vector3 = Vector3.ZERO
 var _body_pivot: Node3D
 var _name_label: Label3D
+var _hp_bar: OverheadUi.HpBar
 var _telegraph_outer: MeshInstance3D
 var _telegraph_inner: MeshInstance3D
 var _telegraph_time: float = 0.0
@@ -77,13 +78,14 @@ func _build_meshes() -> void:
 		_body_pivot.add_child(fb)
 
 	var label_y: float = 3.25 if is_boss else (1.75 if kind == "mushroom" else 1.45)
-	_name_label = Label3D.new()
+	_name_label = OverheadUi.make_label(0.36 if is_boss else 0.26, Color(1.0, 0.62, 0.50) if is_boss else Color(1.0, 0.94, 0.80), true)
 	_name_label.position = Vector3(0.0, label_y, 0.0)
-	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_name_label.font_size = 30 if is_boss else 24
-	_name_label.outline_size = 9
-	_name_label.modulate = Color(1.0, 0.45, 0.40) if is_boss else Color(1.0, 0.94, 0.78)
+	_name_label.offset = Vector2(0.0, 22.0)
 	add_child(_name_label)
+
+	_hp_bar = OverheadUi.HpBar.new(Color(0.95, 0.52, 0.18) if is_boss else Color(0.90, 0.28, 0.24), 2.6 if is_boss else 1.0)
+	_hp_bar.position = Vector3(0.0, label_y, 0.0)
+	add_child(_hp_bar)
 
 	# 範囲攻撃予兆（AoEテレグラフ）用リング
 	_telegraph_outer = MeshInstance3D.new()
@@ -128,22 +130,20 @@ func show_aoe_telegraph(radius: float, duration: float) -> void:
 	_telegraph_inner.visible = true
 
 func spawn_damage_text(text: String, color: Color) -> void:
-	var pop := Label3D.new()
+	var pop := OverheadUi.make_label(0.42, color, true)
 	pop.text = text
 	pop.position = Vector3(randf_range(-0.4, 0.4), 2.7 if is_boss else 1.5, 0.0)
-	pop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	pop.font_size = 34
-	pop.outline_size = 10
-	pop.modulate = color
 	add_child(pop)
 	var tw := create_tween()
 	tw.tween_property(pop, "position:y", pop.position.y + 1.1, 0.8)
 	tw.parallel().tween_property(pop, "modulate:a", 0.0, 0.8)
+	tw.parallel().tween_property(pop, "outline_modulate:a", 0.0, 0.8)
 	tw.tween_callback(pop.queue_free)
 
 func _refresh_label() -> void:
 	if _name_label != null:
-		_name_label.text = "%s\nHP %d / %d" % [enemy_name, hp, max_hp]
+		_name_label.text = enemy_name
+		_hp_bar.set_values(hp, max_hp)
 
 func _process(delta: float) -> void:
 	if not alive:

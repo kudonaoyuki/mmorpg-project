@@ -9,7 +9,13 @@ var character_id: String = ""
 
 var _root_ui: Control
 var _stats_label: Label
+var _job_label: Label
+var _wallet_label: Label
 var _hp_bar: ProgressBar
+var _hp_text: Label
+var _exp_bar: ProgressBar
+var _exp_text: Label
+var _backdrop: ColorRect
 var _chat_log: RichTextLabel
 var _chat_input: LineEdit
 var _touch_layer: Control
@@ -64,26 +70,43 @@ func _build_hud() -> void:
 	_root_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root_ui.mouse_filter = Control.MOUSE_FILTER_PASS
 	_root_ui.visible = false
+	_root_ui.theme = UiTheme.hud()
 	add_child(_root_ui)
 
 	# 1. 左上：ステータス＆クイック転職バー
 	var top_left := PanelContainer.new()
 	top_left.position = Vector2(14, 14)
-	top_left.custom_minimum_size = Vector2(395, 112)
+	top_left.custom_minimum_size = Vector2(380, 0)
 	_root_ui.add_child(top_left)
 
 	var tl_vbox := VBoxContainer.new()
 	top_left.add_child(tl_vbox)
 
+	tl_vbox.add_theme_constant_override("separation", 5)
+
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 10)
+	tl_vbox.add_child(name_row)
 	_stats_label = Label.new()
-	_stats_label.text = "Lv.1 剣士 | SP:2 | 💰 500G | EXP: 0/100"
-	tl_vbox.add_child(_stats_label)
+	_stats_label.clip_text = true
+	_stats_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiTheme.ink(_stats_label, UiTheme.CREAM, 19)
+	name_row.add_child(_stats_label)
+	_job_label = Label.new()
+	UiTheme.ink(_job_label, UiTheme.GOLD_TEXT, 16)
+	name_row.add_child(_job_label)
 
 	_hp_bar = ProgressBar.new()
-	_hp_bar.max_value = 165
-	_hp_bar.value = 165
-	_hp_bar.custom_minimum_size = Vector2(365, 22)
+	_hp_text = _add_bar_text(_hp_bar, 22)
+	UiTheme.color_bar(_hp_bar, Color("56a845"))
 	tl_vbox.add_child(_hp_bar)
+	_exp_bar = ProgressBar.new()
+	_exp_text = _add_bar_text(_exp_bar, 17)
+	UiTheme.color_bar(_exp_bar, Color("d79a35"))
+	tl_vbox.add_child(_exp_bar)
+
+	_wallet_label = Label.new()
+	tl_vbox.add_child(_wallet_label)
 
 	var quick_hbox := HBoxContainer.new()
 	tl_vbox.add_child(quick_hbox)
@@ -91,6 +114,7 @@ func _build_hud() -> void:
 		var btn := Button.new()
 		btn.text = str(GameData.JOBS[jkey]["name"]).split(" ")[0]
 		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 13)
 		btn.pressed.connect(func() -> void:
 			if zone_world != null:
 				zone_world.request_change_job(jkey)
@@ -98,36 +122,35 @@ func _build_hud() -> void:
 		quick_hbox.add_child(btn)
 
 	var all_jobs_btn := Button.new()
-	all_jobs_btn.text = "全16職..."
+	all_jobs_btn.text = "全職業…"
 	all_jobs_btn.focus_mode = Control.FOCUS_NONE
+	all_jobs_btn.add_theme_font_size_override("font_size", 13)
 	all_jobs_btn.pressed.connect(_toggle_growth_panel)
 	quick_hbox.add_child(all_jobs_btn)
 
 	# 2. 右上：スキルツリー/ジョブ・バッグ/取引所・スマホUI切替
 	var top_right := HBoxContainer.new()
-	top_right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	top_right.position = Vector2(-620, 14)
-	top_right.add_theme_constant_override("separation", 6)
+	top_right.add_theme_constant_override("separation", 8)
 	_root_ui.add_child(top_right)
+	_pin(top_right, Control.PRESET_TOP_RIGHT, Vector2(-14, 14))
 
 	var growth_btn := Button.new()
-	growth_btn.text = "🌳 16職・スキル・生活 (K)"
-	growth_btn.custom_minimum_size = Vector2(210, 42)
-	growth_btn.modulate = Color(0.75, 1.0, 0.78)
+	growth_btn.text = "🌳 職業・スキル [K]"
+	growth_btn.custom_minimum_size = Vector2(0, 42)
 	growth_btn.focus_mode = Control.FOCUS_NONE
 	growth_btn.pressed.connect(_toggle_growth_panel)
 	top_right.add_child(growth_btn)
 
 	var bag_btn := Button.new()
-	bag_btn.text = "🎒 装備・クラフト・取引所 (B)"
-	bag_btn.custom_minimum_size = Vector2(230, 42)
+	bag_btn.text = "🎒 持ち物・クラフト・取引所 [B]"
+	bag_btn.custom_minimum_size = Vector2(0, 42)
 	bag_btn.focus_mode = Control.FOCUS_NONE
 	bag_btn.pressed.connect(_toggle_bag_panel)
 	top_right.add_child(bag_btn)
 
 	var touch_toggle := Button.new()
 	touch_toggle.text = "📱 スマホUI"
-	touch_toggle.custom_minimum_size = Vector2(120, 42)
+	touch_toggle.custom_minimum_size = Vector2(0, 42)
 	touch_toggle.focus_mode = Control.FOCUS_NONE
 	touch_toggle.pressed.connect(func() -> void:
 		_mobile_ui_enabled = not _mobile_ui_enabled
@@ -137,10 +160,9 @@ func _build_hud() -> void:
 
 	# 3. 左下：マルチプレイチャット欄
 	var chat_panel := PanelContainer.new()
-	chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	chat_panel.position = Vector2(14, -225)
-	chat_panel.custom_minimum_size = Vector2(390, 210)
+	chat_panel.custom_minimum_size = Vector2(390, 200)
 	_root_ui.add_child(chat_panel)
+	_pin(chat_panel, Control.PRESET_BOTTOM_LEFT, Vector2(14, -14))
 
 	var chat_vbox := VBoxContainer.new()
 	chat_panel.add_child(chat_vbox)
@@ -156,7 +178,7 @@ func _build_hud() -> void:
 	chat_vbox.add_child(chat_hbox)
 
 	_chat_input = LineEdit.new()
-	_chat_input.placeholder_text = "Enterでチャット発言（頭上に吹き出し表示！）"
+	_chat_input.placeholder_text = "Enterでチャット"
 	_chat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_chat_input.text_submitted.connect(_on_chat_submitted)
 	chat_hbox.add_child(_chat_input)
@@ -169,10 +191,9 @@ func _build_hud() -> void:
 
 	# 4. 右下：アクション＆ジャンプ/しゃがみバー（PC・スマホ両対応）
 	var action_col := VBoxContainer.new()
-	action_col.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	action_col.position = Vector2(-590, -142)
-	action_col.add_theme_constant_override("separation", 6)
+	action_col.add_theme_constant_override("separation", 7)
 	_root_ui.add_child(action_col)
+	_pin(action_col, Control.PRESET_BOTTOM_RIGHT, Vector2(-14, -14))
 
 	var posture_box := HBoxContainer.new()
 	posture_box.alignment = BoxContainer.ALIGNMENT_END
@@ -181,8 +202,7 @@ func _build_hud() -> void:
 
 	var jump_btn := Button.new()
 	jump_btn.text = "⬆ ジャンプ [Space]"
-	jump_btn.custom_minimum_size = Vector2(150, 44)
-	jump_btn.modulate = Color(0.75, 0.92, 1.0)
+	jump_btn.custom_minimum_size = Vector2(150, 38)
 	jump_btn.focus_mode = Control.FOCUS_NONE
 	jump_btn.pressed.connect(func() -> void:
 		if zone_world:
@@ -194,8 +214,7 @@ func _build_hud() -> void:
 
 	_crouch_btn = Button.new()
 	_crouch_btn.text = "⬇ しゃがみ [C/Ctrl]"
-	_crouch_btn.custom_minimum_size = Vector2(160, 44)
-	_crouch_btn.modulate = Color(0.85, 0.85, 0.95)
+	_crouch_btn.custom_minimum_size = Vector2(170, 38)
 	_crouch_btn.focus_mode = Control.FOCUS_NONE
 	_crouch_btn.pressed.connect(func() -> void:
 		_crouch_toggled = not _crouch_toggled
@@ -207,31 +226,67 @@ func _build_hud() -> void:
 	action_box.add_theme_constant_override("separation", 6)
 	action_col.add_child(action_box)
 
-	_add_action_btn(action_box, "⚔ 攻撃\n[左クリック/J]", Color(0.95, 0.85, 0.55), func() -> void:
+	_add_action_btn(action_box, "⚔ 攻撃\n[左クリック/J]", Color("b8862f"), func() -> void:
 		if zone_world: zone_world.request_basic_attack()
 	)
-	_skill1_btn = _add_action_btn(action_box, "💥 旋風斬り\n[1]", Color(1.0, 0.58, 0.45), func() -> void:
+	_skill1_btn = _add_action_btn(action_box, "💥 旋風斬り\n[1]", Color("b8452f"), func() -> void:
 		if zone_world: zone_world.request_skill_1()
 	)
-	_add_action_btn(action_box, "💚 範囲回復\n[2]", Color(0.45, 0.95, 0.58), func() -> void:
+	_add_action_btn(action_box, "💚 範囲回復\n[2]", Color("4b8a3c"), func() -> void:
 		if zone_world: zone_world.request_heal_skill()
 	)
-	_ult_btn = _add_action_btn(action_box, "🔒 奥義\n[3] Kで解放", Color(0.95, 0.65, 1.0), func() -> void:
+	_ult_btn = _add_action_btn(action_box, "🔒 奥義\n[3] Kで解放", LOCKED, func() -> void:
 		if zone_world: zone_world.request_ultimate_skill()
 	)
-	_add_action_btn(action_box, "🌲🎣 採集/釣\n[E]", Color(0.45, 0.85, 1.0), func() -> void:
+	_add_action_btn(action_box, "🌲 採集・釣り\n[E]", Color("3a7f9c"), func() -> void:
 		if zone_world: zone_world.request_gather_or_fish()
 	)
 
 	_build_mobile_touch_layer()
+
+	# 画面を開いている間は、後ろを少し暗くして区別する
+	_backdrop = ColorRect.new()
+	_backdrop.color = Color(0.10, 0.06, 0.03, 0.45)
+	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_backdrop.visible = false
+	_root_ui.add_child(_backdrop)
+
 	_build_bag_craft_market_panel()
 	_build_growth_panel()
+
+const LOCKED := Color("6b6172")
+
+## 画面の角や中央に固定する。中身の大きさや画面の縦横比が変わってもずれない
+func _pin(c: Control, preset: Control.LayoutPreset, offset: Vector2 = Vector2.ZERO) -> void:
+	c.set_anchors_preset(preset)
+	c.grow_horizontal = Control.GROW_DIRECTION_BOTH if preset == Control.PRESET_CENTER else (Control.GROW_DIRECTION_BEGIN if c.anchor_left > 0.5 else Control.GROW_DIRECTION_END)
+	c.grow_vertical = Control.GROW_DIRECTION_BOTH if preset == Control.PRESET_CENTER else (Control.GROW_DIRECTION_BEGIN if c.anchor_top > 0.5 else Control.GROW_DIRECTION_END)
+	c.offset_left = offset.x
+	c.offset_right = offset.x
+	c.offset_top = offset.y
+	c.offset_bottom = offset.y
+
+func _add_bar_text(bar: ProgressBar, height: float) -> Label:
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, height)
+	var l := Label.new()
+	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 13 if height > 20.0 else 11)
+	l.add_theme_color_override("font_color", Color.WHITE)
+	l.add_theme_color_override("font_outline_color", Color(0.12, 0.07, 0.04))
+	l.add_theme_constant_override("outline_size", 5)
+	bar.add_child(l)
+	return l
 
 func _add_action_btn(parent: Control, label: String, col: Color, cb: Callable) -> Button:
 	var btn := Button.new()
 	btn.text = label
 	btn.custom_minimum_size = Vector2(110, 66)
-	btn.modulate = col
+	UiTheme.color_button(btn, col)
+	btn.add_theme_font_size_override("font_size", 14)
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.pressed.connect(cb)
 	parent.add_child(btn)
@@ -249,6 +304,7 @@ func _build_mobile_touch_layer() -> void:
 	_stick_base.position = Vector2(420, -175)
 	_stick_base.custom_minimum_size = Vector2(140, 140)
 	_stick_base.size = Vector2(140, 140)
+	_stick_base.add_theme_stylebox_override("panel", UiTheme.disc(Color(UiTheme.WOOD_DARK, 0.7), 70))
 	_stick_base.gui_input.connect(_on_stick_gui_input)
 	_touch_layer.add_child(_stick_base)
 
@@ -259,6 +315,7 @@ func _build_mobile_touch_layer() -> void:
 
 	_stick_knob = Panel.new()
 	_stick_knob.size = Vector2(52, 52)
+	_stick_knob.add_theme_stylebox_override("panel", UiTheme.disc(UiTheme.GOLD, 26))
 	_stick_knob.position = Vector2(44, 44)
 	_stick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stick_base.add_child(_stick_knob)
@@ -290,11 +347,13 @@ func _update_stick_pos(local_pos: Vector2) -> void:
 
 func _build_growth_panel() -> void:
 	_growth_panel = PanelContainer.new()
-	_growth_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_growth_panel.position = Vector2(-430, -260)
-	_growth_panel.custom_minimum_size = Vector2(860, 520)
+	_growth_panel.theme = UiTheme.window()
+	_growth_panel.add_theme_stylebox_override("panel", UiTheme.window_frame())
+	_growth_panel.custom_minimum_size = Vector2(900, 580)
 	_growth_panel.visible = false
+	_growth_panel.visibility_changed.connect(_update_backdrop)
 	_root_ui.add_child(_growth_panel)
+	_pin(_growth_panel, Control.PRESET_CENTER)
 
 	var main_v := VBoxContainer.new()
 	_growth_panel.add_child(main_v)
@@ -303,9 +362,9 @@ func _build_growth_panel() -> void:
 	main_v.add_child(header)
 
 	_sp_header_lbl = Label.new()
-	_sp_header_lbl.text = "🌳 エテルニア成長画面（全16職業・SPスキルツリー・生活熟練度） | 残りSP: 2"
+	_sp_header_lbl.text = "🌳 職業とスキル　　残りSP：2"
 	_sp_header_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_sp_header_lbl.modulate = Color(1.0, 0.94, 0.62)
+	UiTheme.ink(_sp_header_lbl, UiTheme.HEADING, 21)
 	header.add_child(_sp_header_lbl)
 
 	var close_btn := Button.new()
@@ -314,8 +373,8 @@ func _build_growth_panel() -> void:
 	header.add_child(close_btn)
 
 	_growth_status_lbl = Label.new()
-	_growth_status_lbl.text = "ジョブクリスタルで全16職にいつでも自由転職！SPで奥義 [3キー] を解放しましょう！"
-	_growth_status_lbl.modulate = Color(0.82, 0.96, 1.0)
+	_growth_status_lbl.text = "職業はいつでも変えられます。SPを使うと奥義 [3] を解放できます。"
+	UiTheme.ink(_growth_status_lbl, UiTheme.INK_SOFT)
 	main_v.add_child(_growth_status_lbl)
 
 	var tabs := TabContainer.new()
@@ -324,19 +383,18 @@ func _build_growth_panel() -> void:
 
 	# --- タブ1：SPスキルツリー ---
 	var tree_tab := VBoxContainer.new()
-	tree_tab.name = "🌳 SPスキルツリー"
+	tree_tab.name = "🌳 スキル"
 	tabs.add_child(tree_tab)
 
 	var tree_top := HBoxContainer.new()
 	tree_tab.add_child(tree_top)
 	var tree_desc := Label.new()
-	tree_desc.text = "レベルアップで獲得したSPを振ってビルド強化！（まずTier 1に1振り → 中央の『🌟 奥義解放』が取れます！）"
+	tree_desc.text = "まず上の段に1ポイント使うと、中央の「🌟 奥義解放」を選べるようになります。"
 	tree_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tree_top.add_child(tree_desc)
 
 	var reset_btn := Button.new()
-	reset_btn.text = "🔄 無料SPリセット"
-	reset_btn.modulate = Color(1.0, 0.78, 0.65)
+	reset_btn.text = "🔄 SPを振り直す（無料）"
 	reset_btn.pressed.connect(_on_reset_skills_pressed)
 	tree_top.add_child(reset_btn)
 
@@ -347,7 +405,7 @@ func _build_growth_panel() -> void:
 
 	# --- タブ2：全16職業・自由ジョブチェンジ ---
 	var jobs_scroll := ScrollContainer.new()
-	jobs_scroll.name = "✨ 全16職業・自由転職"
+	jobs_scroll.name = "✨ 職業（全16種）"
 	tabs.add_child(jobs_scroll)
 
 	var jobs_v := VBoxContainer.new()
@@ -357,8 +415,8 @@ func _build_growth_panel() -> void:
 
 	for cat in GameData.JOB_CATEGORIES:
 		var cat_lbl := Label.new()
-		cat_lbl.text = "━━ " + str(cat["name"]) + " ━━"
-		cat_lbl.modulate = Color(1.0, 0.90, 0.55)
+		cat_lbl.text = "◆ " + str(cat["name"])
+		UiTheme.ink(cat_lbl, UiTheme.HEADING, 17)
 		jobs_v.add_child(cat_lbl)
 
 		var grid := GridContainer.new()
@@ -378,41 +436,49 @@ func _build_growth_panel() -> void:
 			var h := HBoxContainer.new()
 			card.add_child(h)
 
+			var info_v := VBoxContainer.new()
+			info_v.add_theme_constant_override("separation", 1)
+			info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			h.add_child(info_v)
+			var jname := Label.new()
+			jname.text = str(jd["name"])
+			UiTheme.ink(jname, (jd["color"] as Color).darkened(0.45).lerp(UiTheme.INK, 0.35), 16)
+			info_v.add_child(jname)
 			var info := Label.new()
-			info.text = "%s\n%s | 技1:%s / 奥義:%s" % [
-				str(jd["name"]),
-				str(jd["role"]),
-				str(jd["skill1_name"]),
-				str(jd["ult_name"])
-			]
-			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			h.add_child(info)
+			info.text = "%s\n技：%s　奥義：%s" % [str(jd["role"]), str(jd["skill1_name"]), str(jd["ult_name"])]
+			info.add_theme_font_size_override("font_size", 12)
+			info.add_theme_color_override("font_color", UiTheme.INK_SOFT)
+			info.clip_text = true
+			info_v.add_child(info)
 
 			var jbtn := Button.new()
 			jbtn.text = "転職する"
-			jbtn.modulate = jd["color"].lightened(0.35)
+			jbtn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			var target_job: String = str(jkey)
 			jbtn.pressed.connect(func() -> void:
 				if zone_world != null:
 					zone_world.request_change_job(target_job)
-					_growth_status_lbl.text = "✨ 『%s』に転職しました！3D衣装と固有武器が変更されました！" % str(jd["name"])
+					_growth_status_lbl.text = "✨ 「%s」に転職しました。" % str(jd["name"])
 			)
 			h.add_child(jbtn)
 
 	# --- タブ3：5大生活熟練度 ---
 	var life_tab := VBoxContainer.new()
-	life_tab.name = "🌱 5大生活熟練度"
+	life_tab.name = "🌱 生活スキル"
 	life_tab.add_theme_constant_override("separation", 10)
 	tabs.add_child(life_tab)
 
 	var life_hint := Label.new()
-	life_hint.text = "伐採・採掘・釣り・クラフト・農業を行うたびに熟練度が成長し、豊作（素材2倍）確率がアップします！"
+	life_hint.text = "くり返すほど熟練度が上がり、素材が2倍手に入る確率が上がります。"
 	life_tab.add_child(life_hint)
 
 	_life_skill_box = VBoxContainer.new()
 	_life_skill_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_life_skill_box.add_theme_constant_override("separation", 10)
 	life_tab.add_child(_life_skill_box)
+
+func _update_backdrop() -> void:
+	_backdrop.visible = _growth_panel.visible or (_bag_panel != null and _bag_panel.visible)
 
 func _toggle_growth_panel() -> void:
 	_growth_panel.visible = not _growth_panel.visible
@@ -426,7 +492,7 @@ func _rebuild_skill_tree_ui() -> void:
 	for c in _skill_tree_box.get_children():
 		c.queue_free()
 
-	_sp_header_lbl.text = "🌳 エテルニア成長画面（全16職業・SPスキルツリー・生活熟練度） | 残りSP: %d" % _current_sp
+	_sp_header_lbl.text = "🌳 職業とスキル　　残りSP：%d" % _current_sp
 
 	# Tier 1（左・右）、Tier 2（中央奥義）、Tier 3（左・右）の3段ツリーレイアウト
 	for tier in [1, 2, 3]:
@@ -443,24 +509,26 @@ func _rebuild_skill_tree_ui() -> void:
 			var max_r: int = int(ndef["max_rank"])
 
 			var card := PanelContainer.new()
-			card.custom_minimum_size = Vector2(360 if tier != 2 else 520, 96)
+			card.custom_minimum_size = Vector2(380 if tier != 2 else 540, 0)
 			row.add_child(card)
 
 			var v := VBoxContainer.new()
 			card.add_child(v)
 
 			var title_l := Label.new()
-			title_l.text = "%s  [Rank %d / %d]" % [str(ndef["title"]), cur_r, max_r]
-			title_l.modulate = Color(0.55, 1.0, 0.65) if cur_r >= max_r else (Color(1.0, 0.92, 0.50) if cur_r > 0 else Color(0.95, 0.95, 0.98))
+			title_l.text = "%s　%d / %d" % [str(ndef["title"]), cur_r, max_r]
+			UiTheme.ink(title_l, UiTheme.GOOD if cur_r >= max_r else (UiTheme.HEADING if cur_r > 0 else UiTheme.INK), 16)
 			v.add_child(title_l)
 
 			var desc_l := Label.new()
 			desc_l.text = "%s (%s)" % [str(ndef["desc"]), str(ndef["req_text"])]
 			desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			desc_l.add_theme_font_size_override("font_size", 13)
+			desc_l.add_theme_color_override("font_color", UiTheme.INK_SOFT)
 			v.add_child(desc_l)
 
 			var abtn := Button.new()
-			abtn.text = "✨ MAX習得済み" if cur_r >= max_r else "＋ 1 SP振って習得・強化"
+			abtn.text = "✨ 習得済み" if cur_r >= max_r else "＋ SPを1使って習得"
 			abtn.disabled = (cur_r >= max_r or _current_sp <= 0)
 			abtn.pressed.connect(func() -> void: _on_allocate_skill_pressed(nid))
 			v.add_child(abtn)
@@ -483,13 +551,14 @@ func _rebuild_life_skills_ui() -> void:
 		panel.add_child(v)
 
 		var lbl := Label.new()
-		lbl.text = "%s  —  熟練 Lv.%d  (EXP %d / %d)  |  %s" % [str(meta["name"]), lv, exp_v, next_v, str(meta["bonus"])]
+		lbl.text = "%s　Lv.%d　（%d / %d）　%s" % [str(meta["name"]), lv, exp_v, next_v, str(meta["bonus"])]
 		v.add_child(lbl)
 
 		var bar := ProgressBar.new()
 		bar.max_value = next_v
 		bar.value = exp_v
-		bar.custom_minimum_size = Vector2(0, 18)
+		bar.custom_minimum_size = Vector2(0, 16)
+		bar.show_percentage = false
 		v.add_child(bar)
 
 func _on_allocate_skill_pressed(node_id: String) -> void:
@@ -510,7 +579,7 @@ func _on_allocate_skill_pressed(node_id: String) -> void:
 			_apply_backend_character_snapshot(res)
 			if zone_world != null:
 				zone_world.request_sync_skills(_learned_skills, _current_sp)
-			_growth_status_lbl.text = "🎉 スキルを習得しました！ステータス＆奥義が即座に反映されました！"
+			_growth_status_lbl.text = "🎉 スキルを習得しました。"
 		else:
 			_growth_status_lbl.text = "⚠ 習得できません: " + str(res.get("error", ""))
 	)
@@ -531,18 +600,20 @@ func _on_reset_skills_pressed() -> void:
 			_apply_backend_character_snapshot(res)
 			if zone_world != null:
 				zone_world.request_sync_skills(_learned_skills, _current_sp)
-			_growth_status_lbl.text = "🔄 スキルポイントを全額リセットしました！好きなビルドに振り直せます！"
+			_growth_status_lbl.text = "🔄 SPをすべて戻しました。好きなスキルに振り直せます。"
 	)
 
 ## ================== インベントリ・クラフト・マーケット画面 ==================
 
 func _build_bag_craft_market_panel() -> void:
 	_bag_panel = PanelContainer.new()
-	_bag_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_bag_panel.position = Vector2(-420, -240)
-	_bag_panel.custom_minimum_size = Vector2(840, 480)
+	_bag_panel.theme = UiTheme.window()
+	_bag_panel.add_theme_stylebox_override("panel", UiTheme.window_frame())
+	_bag_panel.custom_minimum_size = Vector2(980, 560)
 	_bag_panel.visible = false
+	_bag_panel.visibility_changed.connect(_update_backdrop)
 	_root_ui.add_child(_bag_panel)
+	_pin(_bag_panel, Control.PRESET_CENTER)
 
 	var main_v := VBoxContainer.new()
 	_bag_panel.add_child(main_v)
@@ -551,7 +622,8 @@ func _build_bag_craft_market_panel() -> void:
 	main_v.add_child(header)
 
 	var title := Label.new()
-	title.text = "🎒 インベントリ（3D着せ替え） / 🔨 クラフト / ⚖ プレイヤー取引所 (SQLite連動)"
+	title.text = "🎒 持ち物・クラフト・取引所"
+	UiTheme.ink(title, UiTheme.HEADING, 21)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
@@ -566,8 +638,8 @@ func _build_bag_craft_market_panel() -> void:
 	header.add_child(close_btn)
 
 	_bag_status_lbl = Label.new()
-	_bag_status_lbl.text = "素材を集めて『紅蓮の大剣』や『桜花の名刀』をクラフトし、マーケットで売買できます！"
-	_bag_status_lbl.modulate = Color(0.85, 0.95, 1.0)
+	_bag_status_lbl.text = "素材を集めて武器や料理を作り、取引所で売買できます。"
+	UiTheme.ink(_bag_status_lbl, UiTheme.INK_SOFT)
 	main_v.add_child(_bag_status_lbl)
 
 	var cols := HBoxContainer.new()
@@ -575,27 +647,32 @@ func _build_bag_craft_market_panel() -> void:
 	cols.add_theme_constant_override("separation", 12)
 	main_v.add_child(cols)
 
-	_inv_list_box = _create_scroll_column(cols, "📦 所持アイテム（装備/出品）")
-	_craft_list_box = _create_scroll_column(cols, "🔨 クラフト製作（熟練度UP!）")
-	_market_list_box = _create_scroll_column(cols, "⚖ マーケット出品一覧")
+	_inv_list_box = _create_scroll_column(cols, "📦 持ち物")
+	_craft_list_box = _create_scroll_column(cols, "🔨 クラフト")
+	_market_list_box = _create_scroll_column(cols, "⚖ 取引所")
 
 func _create_scroll_column(parent: Control, heading: String) -> VBoxContainer:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.custom_minimum_size = Vector2(300, 0)
+	parent.add_child(card)
 	var col_v := VBoxContainer.new()
-	col_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	parent.add_child(col_v)
+	card.add_child(col_v)
 
 	var lbl := Label.new()
 	lbl.text = heading
-	lbl.modulate = Color(1.0, 0.92, 0.55)
+	UiTheme.ink(lbl, UiTheme.HEADING, 17)
 	col_v.add_child(lbl)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col_v.add_child(scroll)
 
 	var list_v := VBoxContainer.new()
 	list_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_v.add_theme_constant_override("separation", 7)
 	scroll.add_child(list_v)
 	return list_v
 
@@ -607,7 +684,7 @@ func _toggle_bag_panel() -> void:
 
 func refresh_backend_data() -> void:
 	if character_id.is_empty():
-		_bag_status_lbl.text = "※オフラインモード（Backend未接続）のためDB取引は休止中です。"
+		_bag_status_lbl.text = "保存なしで遊んでいるため、持ち物と取引所は使えません。"
 		return
 	_http_json("/api/character/" + character_id, HTTPClient.METHOD_GET, {}, _apply_backend_character_snapshot)
 	_http_json("/api/market", HTTPClient.METHOD_GET, {}, _populate_market)
@@ -635,10 +712,15 @@ func _populate_character_and_craft(data: Dictionary) -> void:
 	for item in inv:
 		var row := HBoxContainer.new()
 		_inv_list_box.add_child(row)
-		var eq_mark: String = "【装備中】" if int(item.get("is_equipped", 0)) == 1 else ""
+		var eq_mark: String = "✔ " if int(item.get("is_equipped", 0)) == 1 else ""
 		var lbl := Label.new()
-		lbl.text = "%s%s x%d" % [eq_mark, str(item.get("name", "")), int(item.get("quantity", 1))]
+		lbl.text = "%s%s ×%d" % [eq_mark, str(item.get("name", "")), int(item.get("quantity", 1))]
+		if not eq_mark.is_empty():
+			lbl.add_theme_color_override("font_color", UiTheme.GOOD)
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.clip_text = true
+		lbl.tooltip_text = lbl.text
+		lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 		row.add_child(lbl)
 
 		var slot: String = str(item.get("equip_slot", ""))
@@ -647,11 +729,12 @@ func _populate_character_and_craft(data: Dictionary) -> void:
 		if not slot.is_empty() and int(item.get("is_equipped", 0)) == 0:
 			var eq_btn := Button.new()
 			eq_btn.text = "装備"
+			eq_btn.add_theme_font_size_override("font_size", 13)
 			eq_btn.pressed.connect(func() -> void:
 				_http_json("/api/inventory/equip", HTTPClient.METHOD_POST, {"character_id": character_id, "inventory_id": inv_id}, func(res: Dictionary) -> void:
 					if zone_world != null and res.has("equipped_item_id"):
 						zone_world.request_update_weapon(str(res["equipped_item_id"]))
-					_bag_status_lbl.text = "✨ 装備を変更し、3Dキャラクターの見た目に反映しました！"
+					_bag_status_lbl.text = "✨ 装備を変更しました。"
 					refresh_backend_data()
 				)
 			)
@@ -659,7 +742,8 @@ func _populate_character_and_craft(data: Dictionary) -> void:
 
 		if int(item.get("is_equipped", 0)) == 0:
 			var sell_btn := Button.new()
-			sell_btn.text = "出品(80G)"
+			sell_btn.text = "80Gで出品"
+			sell_btn.add_theme_font_size_override("font_size", 13)
 			sell_btn.pressed.connect(func() -> void:
 				_http_json("/api/market/list", HTTPClient.METHOD_POST, {
 					"character_id": character_id,
@@ -667,7 +751,7 @@ func _populate_character_and_craft(data: Dictionary) -> void:
 					"quantity": 1,
 					"price_per_unit": 80
 				}, func(_res: Dictionary) -> void:
-					_bag_status_lbl.text = "⚖ マーケットに 80G で出品しました！"
+					_bag_status_lbl.text = "⚖ 80Gで出品しました。"
 					refresh_backend_data()
 				)
 			)
@@ -685,18 +769,23 @@ func _populate_character_and_craft(data: Dictionary) -> void:
 		var box := VBoxContainer.new()
 		_craft_list_box.add_child(box)
 		var r_lbl := Label.new()
-		r_lbl.text = "%s\n  必要: %s" % [str(r["title"]), str(r["need"])]
+		r_lbl.text = str(r["title"])
 		box.add_child(r_lbl)
+		var need_lbl := Label.new()
+		need_lbl.text = "必要：%s" % str(r["need"])
+		need_lbl.add_theme_font_size_override("font_size", 13)
+		need_lbl.add_theme_color_override("font_color", UiTheme.INK_SOFT)
+		box.add_child(need_lbl)
 		var c_btn := Button.new()
 		c_btn.text = "クラフトする"
 		var rid: String = str(r["id"])
 		c_btn.pressed.connect(func() -> void:
 			_http_json("/api/craft", HTTPClient.METHOD_POST, {"character_id": character_id, "recipe_id": rid}, func(res: Dictionary) -> void:
 				if bool(res.get("ok", false)):
-					_bag_status_lbl.text = "🔨 クラフト大成功！クラフト熟練度EXP +25 獲得！"
+					_bag_status_lbl.text = "🔨 クラフトに成功しました。熟練度 +25"
 					_apply_backend_character_snapshot(res)
 				else:
-					_bag_status_lbl.text = "⚠ クラフト失敗: " + str(res.get("error", "素材不足"))
+					_bag_status_lbl.text = "⚠ クラフトできません：" + str(res.get("error", "素材不足"))
 			)
 		)
 		box.add_child(c_btn)
@@ -707,7 +796,9 @@ func _populate_market(data: Dictionary) -> void:
 	var listings: Array = data.get("listings", [])
 	if listings.is_empty():
 		var empty_l := Label.new()
-		empty_l.text = "現在出品されているアイテムはありません。\n左の所持品から『出品』してみましょう！"
+		empty_l.text = "出品されている品物はありません。\n持ち物から出品できます。"
+		empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_l.add_theme_color_override("font_color", UiTheme.INK_SOFT)
 		_market_list_box.add_child(empty_l)
 		return
 
@@ -726,12 +817,12 @@ func _populate_market(data: Dictionary) -> void:
 		buy_btn.pressed.connect(func() -> void:
 			_http_json("/api/market/buy", HTTPClient.METHOD_POST, {"buyer_id": character_id, "listing_id": lid}, func(res: Dictionary) -> void:
 				if bool(res.get("ok", false)):
-					_bag_status_lbl.text = "💰 マーケットで購入完了！"
+					_bag_status_lbl.text = "💰 購入しました。"
 					if zone_world != null:
 						zone_world.request_sync_gold()
 					refresh_backend_data()
 				else:
-					_bag_status_lbl.text = "⚠ 購入失敗: " + str(res.get("error", ""))
+					_bag_status_lbl.text = "⚠ 購入できません：" + str(res.get("error", ""))
 			)
 		)
 		row.add_child(buy_btn)
@@ -757,10 +848,10 @@ func _refresh_skill_button_labels() -> void:
 		var unlocked: bool = int(_learned_skills.get("ult_unlock", 0)) >= 1
 		if unlocked:
 			_ult_btn.text = "🌟 %s\n[3]" % str(jd["ult_name"]).left(8)
-			_ult_btn.modulate = jd["ult_color"].lightened(0.25)
+			UiTheme.color_button(_ult_btn, Color("8a4a9c"))
 		else:
 			_ult_btn.text = "🔒 奥義\n[3] Kで解放"
-			_ult_btn.modulate = Color(0.70, 0.65, 0.78)
+			UiTheme.color_button(_ult_btn, LOCKED)
 
 func _on_stats_updated(s: Dictionary) -> void:
 	_current_job = str(s.get("job", _current_job))
@@ -769,17 +860,16 @@ func _on_stats_updated(s: Dictionary) -> void:
 		_learned_skills = s["learned_skills"]
 
 	var jname: String = str(GameData.JOBS.get(_current_job, GameData.JOBS["warrior"])["name"]).split(" ")[0]
-	_stats_label.text = "%s | Lv.%d %s | SP:%d | 💰 %dG | EXP %d/%d" % [
-		str(s.get("name", "")),
-		int(s.get("level", 1)),
-		jname,
-		_current_sp,
-		int(s.get("gold", 0)),
-		int(s.get("exp", 0)),
-		int(s.get("next_exp", 100))
-	]
+	_stats_label.text = str(s.get("name", ""))
+	_job_label.text = "Lv.%d　%s" % [int(s.get("level", 1)), jname]
+	_wallet_label.text = "💰 %d G　　⭐ SP %d" % [int(s.get("gold", 0)), _current_sp]
 	_hp_bar.max_value = maxi(1, int(s.get("max_hp", 100)))
 	_hp_bar.value = int(s.get("hp", 100))
+	_hp_text.text = "HP %d / %d" % [int(s.get("hp", 100)), int(_hp_bar.max_value)]
+	UiTheme.color_bar(_hp_bar, Color("c9402f") if _hp_bar.ratio < 0.3 else Color("56a845"))
+	_exp_bar.max_value = maxi(1, int(s.get("next_exp", 100)))
+	_exp_bar.value = int(s.get("exp", 0))
+	_exp_text.text = "EXP %d / %d" % [int(s.get("exp", 0)), int(_exp_bar.max_value)]
 	_refresh_skill_button_labels()
 	if _growth_panel.visible:
 		_rebuild_skill_tree_ui()
@@ -825,10 +915,10 @@ func _update_crouch_btn_visual() -> void:
 		return
 	if _crouch_toggled:
 		_crouch_btn.text = "🥷 しゃがみ中 [C]"
-		_crouch_btn.modulate = Color(0.55, 1.0, 0.72)
+		UiTheme.color_button(_crouch_btn, Color("4b8a3c"))
 	else:
 		_crouch_btn.text = "⬇ しゃがみ [C/Ctrl]"
-		_crouch_btn.modulate = Color(0.85, 0.85, 0.95)
+		UiTheme.color_button(_crouch_btn, Color("8f5a32"))
 
 func _unhandled_input(event: InputEvent) -> void:
 	if zone_world == null or not zone_world.is_active:
