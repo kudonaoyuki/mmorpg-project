@@ -564,6 +564,12 @@ func request_sync_skills(learned_skills: Dictionary, sp: int) -> void:
 	if multiplayer.is_server(): _handle_sync_skills_on_server(1, learned_skills, sp)
 	else: rpc_id(1, "_rpc_sync_skills", learned_skills, sp)
 
+## 取引所の売買などでDB側の所持金が変わったときに、ゾーンサーバーへ再読み込みを頼む
+func request_sync_gold() -> void:
+	if not is_active: return
+	if multiplayer.is_server(): _handle_sync_gold_on_server(1)
+	else: rpc_id(1, "_rpc_request_sync_gold")
+
 func send_chat(message: String) -> void:
 	var clean := message.strip_edges().left(80)
 	if clean.is_empty() or not is_active: return
@@ -593,6 +599,10 @@ func _rpc_request_weapon_change(weapon_id: String) -> void:
 @rpc("any_peer", "reliable")
 func _rpc_sync_skills(learned_skills: Dictionary, sp: int) -> void:
 	if multiplayer.is_server(): _handle_sync_skills_on_server(multiplayer.get_remote_sender_id(), learned_skills, sp)
+
+@rpc("any_peer", "reliable")
+func _rpc_request_sync_gold() -> void:
+	if multiplayer.is_server(): _handle_sync_gold_on_server(multiplayer.get_remote_sender_id())
 
 @rpc("any_peer", "reliable")
 func _rpc_send_chat(message: String) -> void:
@@ -806,12 +816,20 @@ func _grant_reward_to_player(peer_id: int, item_id: String, qty: int, exp_gain: 
 				inventory_refresh_requested.emit()
 			else:
 				rpc_id(peer_id, "_rpc_notify_inventory_changed")
+			var saved: Variant = res.get("character", null)
+			if saved is Dictionary:
+				_apply_backend_gold(p, int(saved.get("gold", p["gold"])))
+		, func() -> void:
+			if _is_current_player(p):
+				_send_private_notice(peer_id, "⚠ セーブ用サーバーにつながらず、今の報酬は保存できませんでした。")
 		)
 
 func _handle_job_change_on_server(peer_id: int, new_job: String) -> void:
 	if not _server_players.has(peer_id) or not GameData.JOBS.has(new_job):
 		return
 	var p: Dictionary = _server_players[peer_id]
+	if p["job"] == new_job:
+		return
 	p["job"] = new_job
 	var jdata: Dictionary = GameData.JOBS[new_job]
 	p["max_hp"] = _calc_max_hp(new_job, int(p["level"]), p["learned_skills"])
@@ -837,6 +855,20 @@ func _handle_sync_skills_on_server(peer_id: int, learned_skills: Dictionary, sp:
 	p["max_hp"] = _calc_max_hp(p["job"], int(p["level"]), p["learned_skills"])
 	p["hp"] = mini(int(p["hp"]), int(p["max_hp"]))
 	_send_private_stats(peer_id)
+
+func _handle_sync_gold_on_server(peer_id: int) -> void:
+	if _server_players.has(peer_id):
+		_save_character_to_backend(_server_players[peer_id])
+
+## 通信中に切断・再接続していないかを確認する（内容ではなく同じ実体かどうかで比べる）
+func _is_current_player(p: Dictionary) -> bool:
+	return is_same(_server_players.get(p["peer_id"], null), p)
+
+## 所持金はDBが正。ゾーン側の値はDBの応答に合わせる
+func _apply_backend_gold(p: Dictionary, gold: int) -> void:
+	if _is_current_player(p) and int(p["gold"]) != gold:
+		p["gold"] = gold
+		_send_private_stats(int(p["peer_id"]))
 
 func _handle_chat_on_server(peer_id: int, message: String) -> void:
 	if not _server_players.has(peer_id):
@@ -955,21 +987,23 @@ func _save_character_to_backend(p: Dictionary) -> void:
 	_post_backend_json("/api/character/save", {
 		"character_id": cid,
 		"current_job": p["job"],
-		"level": p["level"],
-		"exp": p["exp"],
-		"gold": p["gold"],
 		"pos_x": pos.x,
 		"pos_z": pos.z
-	}, Callable())
+	}, func(res: Dictionary) -> void:
+		_apply_backend_gold(p, int(res.get("gold", p["gold"])))
+	)
 
-func _post_backend_json(api_path: String, payload: Dictionary, callback: Callable) -> void:
+func _post_backend_json(api_path: String, payload: Dictionary, callback: Callable, on_failed: Callable = Callable()) -> void:
 	var http := HTTPRequest.new()
+	http.timeout = 5.0
 	add_child(http)
 	http.request_completed.connect(func(_result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-		if callback.is_valid() and response_code >= 200 and response_code < 300:
+		if response_code >= 200 and response_code < 300:
 			var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
-			if parsed is Dictionary:
+			if parsed is Dictionary and callback.is_valid():
 				callback.call(parsed)
+		elif on_failed.is_valid():
+			on_failed.call()
 		http.queue_free()
 	)
 	var headers := PackedStringArray(["Content-Type: application/json"])

@@ -99,6 +99,26 @@ const SKILL_NODES: Record<string, SkillNodeDef> = {
   }
 };
 
+// 各職業の初期武器（game/shared/data/game_data.gd の JOBS[].default_weapon と揃える）
+const STARTER_WEAPONS: Record<string, string> = {
+  warrior: 'iron_sword',
+  mage: 'oak_staff',
+  archer: 'hunter_bow',
+  priest: 'holy_scepter',
+  rogue: 'twin_dagger',
+  summoner: 'spirit_grimoire',
+  paladin: 'aegis_mace',
+  alchemist: 'alchemy_flask',
+  samurai: 'sakura_katana',
+  ninja: 'shinobi_blade',
+  onmyoji: 'onmyo_fan',
+  magitech: 'magi_rifle',
+  blacksmith: 'smith_hammer',
+  chef: 'iron_pan',
+  angler: 'fishing_rod',
+  farmer: 'farm_hoe'
+};
+
 function sendJson(res: http.ServerResponse, status: number, payload: unknown): void {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
@@ -264,9 +284,7 @@ const server = http.createServer(async (req, res) => {
 
         if (existingChar) {
           ensureLifeSkills(existingChar.id);
-          if (body.job) {
-            db.prepare('UPDATE characters SET current_job = ?, updated_at = ? WHERE id = ?').run(preferredJob, now, existingChar.id);
-          }
+          // job は新規作成時の初期職業。既存キャラクターは保存済みの職業で再開する
           return existingChar.id;
         }
 
@@ -281,7 +299,7 @@ const server = http.createServer(async (req, res) => {
 
         ensureLifeSkills(newCharId);
 
-        const starterWeapon = preferredJob === 'mage' ? 'oak_staff' : (preferredJob === 'samurai' ? 'sakura_katana' : 'iron_sword');
+        const starterWeapon = STARTER_WEAPONS[preferredJob] ?? 'iron_sword';
         db.prepare(`
           INSERT INTO inventories (id, character_id, item_id, quantity, is_equipped, equip_slot, options_json)
           VALUES (?, ?, ?, 1, 1, 'right_hand', '{}')
@@ -299,34 +317,43 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // キャラクター状態保存
+    // キャラクター状態保存（職業と位置のみ）
+    // 所持金・レベル・EXPは報酬付与や取引所がDBを直接更新するため、ここでは上書きせず最新の所持金を返す
     if (req.method === 'POST' && pathname === '/api/character/save') {
       const body = await readJsonBody(req);
       const characterId = String(body.character_id ?? '');
       const now = new Date().toISOString();
 
-      db.prepare(`
-        UPDATE characters
-        SET current_job = COALESCE(?, current_job),
-            level = COALESCE(?, level),
-            exp = COALESCE(?, exp),
-            gold = COALESCE(?, gold),
-            pos_x = COALESCE(?, pos_x),
-            pos_z = COALESCE(?, pos_z),
-            updated_at = ?
-        WHERE id = ?
-      `).run(
-        body.current_job !== undefined ? String(body.current_job) : null,
-        body.level !== undefined ? Number(body.level) : null,
-        body.exp !== undefined ? Number(body.exp) : null,
-        body.gold !== undefined ? Number(body.gold) : null,
-        body.pos_x !== undefined ? Number(body.pos_x) : null,
-        body.pos_z !== undefined ? Number(body.pos_z) : null,
-        now,
-        characterId
-      );
+      const gold = withTransaction(() => {
+        const current = db.prepare('SELECT current_job, gold FROM characters WHERE id = ?').get(characterId) as
+          | { current_job: string; gold: number }
+          | undefined;
+        if (!current) throw new Error('キャラクターが見つかりません');
 
-      sendJson(res, 200, { ok: true });
+        const nextJob = body.current_job !== undefined ? String(body.current_job) : current.current_job;
+        if (nextJob !== current.current_job) {
+          // 転職すると新しい職業の専用武器を持つため、前の武器は外して所持品に戻す
+          db.prepare("UPDATE inventories SET is_equipped = 0 WHERE character_id = ? AND equip_slot = 'right_hand'").run(characterId);
+        }
+
+        db.prepare(`
+          UPDATE characters
+          SET current_job = ?,
+              pos_x = COALESCE(?, pos_x),
+              pos_z = COALESCE(?, pos_z),
+              updated_at = ?
+          WHERE id = ?
+        `).run(
+          nextJob,
+          body.pos_x !== undefined ? Number(body.pos_x) : null,
+          body.pos_z !== undefined ? Number(body.pos_z) : null,
+          now,
+          characterId
+        );
+        return current.gold;
+      });
+
+      sendJson(res, 200, { ok: true, gold });
       return;
     }
 

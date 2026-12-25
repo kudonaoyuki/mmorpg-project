@@ -727,6 +727,8 @@ func _populate_market(data: Dictionary) -> void:
 			_http_json("/api/market/buy", HTTPClient.METHOD_POST, {"buyer_id": character_id, "listing_id": lid}, func(res: Dictionary) -> void:
 				if bool(res.get("ok", false)):
 					_bag_status_lbl.text = "💰 マーケットで購入完了！"
+					if zone_world != null:
+						zone_world.request_sync_gold()
 					refresh_backend_data()
 				else:
 					_bag_status_lbl.text = "⚠ 購入失敗: " + str(res.get("error", ""))

@@ -11,6 +11,8 @@ var _job_option: OptionButton
 var _job_keys: Array = []
 var _host_edit: LineEdit
 var _status_lbl: Label
+var _offline_btn: Button
+var _login_pending: bool = false
 
 var _backend_url: String = GameData.DEFAULT_BACKEND_URL
 var _server_port: int = GameData.DEFAULT_SERVER_PORT
@@ -138,7 +140,7 @@ func _build_login_screen() -> void:
 	vbox.add_child(_name_edit)
 
 	var j_lbl := Label.new()
-	j_lbl.text = "初期ジョブ選択（ゲーム内 [Kキー] で全16職にいつでも自由転職可能）："
+	j_lbl.text = "初期ジョブ選択（新規キャラクターのみ。ゲーム内 [Kキー] で全16職にいつでも自由転職可能）："
 	vbox.add_child(j_lbl)
 
 	_job_option = OptionButton.new()
@@ -175,6 +177,13 @@ func _build_login_screen() -> void:
 	)
 	vbox.add_child(solo_btn)
 
+	# セーブ用サーバーにつながらなかったときだけ表示する
+	_offline_btn = Button.new()
+	_offline_btn.text = "⚠ 保存なしで遊ぶ（進行状況は残りません）"
+	_offline_btn.custom_minimum_size = Vector2(0, 38)
+	_offline_btn.visible = false
+	vbox.add_child(_offline_btn)
+
 	_status_lbl = Label.new()
 	_status_lbl.text = "準備完了！背景に『星降る大樹の広場』が見えています。"
 	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -187,7 +196,40 @@ func _selected_job_key() -> String:
 		return str(_job_keys[sel])
 	return "warrior"
 
+func _show_login_failure(as_listen_host: bool, job_key: String, pname: String, reason: String) -> void:
+	_login_pending = false
+	_status_lbl.text = "⚠ %s\nこのまま始めると進行状況は保存されません。もう一度接続するか、「保存なしで遊ぶ」を選んでください。" % reason
+	for c in _offline_btn.pressed.get_connections():
+		_offline_btn.pressed.disconnect(c["callable"])
+	_offline_btn.pressed.connect(func() -> void:
+		_offline_btn.visible = false
+		_enter_world(as_listen_host, _make_new_profile(pname, job_key))
+		hud._on_chat_received("SYSTEM", "⚠ 保存なしで遊んでいます。進行状況は保存されません。", true)
+	)
+	_offline_btn.visible = true
+
+func _make_new_profile(pname: String, job_key: String) -> Dictionary:
+	var jdef: Dictionary = GameData.JOBS.get(job_key, GameData.JOBS["warrior"])
+	return {
+		"character_id": "",
+		"name": pname,
+		"current_job": job_key,
+		"level": 1,
+		"exp": 0,
+		"gold": 500,
+		"skill_points": 2,
+		"learned_skills": {},
+		"life_skills": {},
+		"equipped_weapon": str(jdef["default_weapon"]),
+		"pos_x": randf_range(-2.2, 2.2),
+		"pos_z": 4.0
+	}
+
 func _login_and_enter(as_listen_host: bool, job_key: String) -> void:
+	if _login_pending:
+		return
+	_login_pending = true
+	_offline_btn.visible = false
 	var pname: String = _name_edit.text.strip_edges()
 	if pname.is_empty():
 		pname = "Adventurer"
@@ -198,21 +240,7 @@ func _login_and_enter(as_listen_host: bool, job_key: String) -> void:
 	add_child(http)
 	http.timeout = 3.0
 	http.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-		var jdef: Dictionary = GameData.JOBS.get(job_key, GameData.JOBS["warrior"])
-		var profile: Dictionary = {
-			"character_id": "",
-			"name": pname,
-			"current_job": job_key,
-			"level": 1,
-			"exp": 0,
-			"gold": 500,
-			"skill_points": 2,
-			"learned_skills": {},
-			"life_skills": {},
-			"equipped_weapon": str(jdef["default_weapon"]),
-			"pos_x": randf_range(-2.2, 2.2),
-			"pos_z": 4.0
-		}
+		var profile: Dictionary = _make_new_profile(pname, job_key)
 
 		if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
 			var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
@@ -231,13 +259,17 @@ func _login_and_enter(as_listen_host: bool, job_key: String) -> void:
 					profile["life_skills"] = parsed["life_skills"]
 				profile["pos_x"] = float(c.get("pos_x", 0.0))
 				profile["pos_z"] = float(c.get("pos_z", 4.0))
-				var loaded_jdef: Dictionary = GameData.JOBS.get(profile["current_job"], jdef)
+				var loaded_jdef: Dictionary = GameData.JOBS.get(profile["current_job"], GameData.JOBS["warrior"])
 				profile["equipped_weapon"] = str(loaded_jdef["default_weapon"])
 				for inv_item in parsed.get("inventory", []):
 					if int(inv_item.get("is_equipped", 0)) == 1:
 						profile["equipped_weapon"] = str(inv_item.get("item_id", profile["equipped_weapon"]))
 
 		http.queue_free()
+		if str(profile["character_id"]).is_empty():
+			_show_login_failure(as_listen_host, job_key, pname, "セーブ用サーバーからキャラクターを読み込めませんでした。")
+			return
+		_login_pending = false
 		_enter_world(as_listen_host, profile)
 	)
 
@@ -245,7 +277,7 @@ func _login_and_enter(as_listen_host: bool, job_key: String) -> void:
 	var err := http.request(_backend_url + "/api/auth/login", headers, HTTPClient.METHOD_POST, JSON.stringify({"name": pname, "job": job_key}))
 	if err != OK:
 		http.queue_free()
-		_enter_world(as_listen_host, {"character_id": "", "name": pname, "current_job": job_key, "level": 1, "exp": 0, "gold": 500, "skill_points": 2})
+		_show_login_failure(as_listen_host, job_key, pname, "セーブ用サーバーに接続できませんでした。")
 
 func _enter_world(as_listen_host: bool, profile: Dictionary) -> void:
 	var cid: String = str(profile.get("character_id", ""))
