@@ -499,6 +499,10 @@ func _server_update_enemies(delta: float) -> void:
 			e["attack_cd"] = float(e["attack_cd"]) - delta
 			if float(e["attack_cd"]) <= 0.0:
 				e["attack_cd"] = 1.6
+				var atk_target_pos: Vector3 = target_p["pos"]
+				rpc("_rpc_enemy_attack", str(sid), atk_target_pos)
+				if not is_dedicated_server:
+					_rpc_enemy_attack(str(sid), atk_target_pos)
 				_damage_player_on_server(nearest_pid, int(edata["attack"]))
 
 @rpc("authority", "reliable")
@@ -506,6 +510,12 @@ func _rpc_enemy_telegraph(sid: String, radius: float, duration: float) -> void:
 	if _enemy_avatars.has(sid):
 		var eav: EnemyAvatar = _enemy_avatars[sid]
 		eav.show_aoe_telegraph(radius, duration)
+
+@rpc("authority", "reliable")
+func _rpc_enemy_attack(sid: String, target_world_pos: Vector3) -> void:
+	if _enemy_avatars.has(sid):
+		var eav: EnemyAvatar = _enemy_avatars[sid]
+		eav.play_attack(target_world_pos)
 
 func _damage_player_on_server(peer_id: int, dmg: int) -> void:
 	if not _server_players.has(peer_id):
@@ -696,6 +706,8 @@ func _handle_attack_on_server(peer_id: int, mode: int) -> void:
 
 			if int(e["hp"]) <= 0:
 				e["alive"] = false
+				e["aoe_charging"] = false
+				e["aoe_timer"] = 0.0
 				e["respawn_timer"] = 12.0 if bool(e["data"].get("is_boss", false)) else 6.0
 				_reward_enemy_kill(peer_id, e["data"], e["pos"])
 			if mode == 0:
