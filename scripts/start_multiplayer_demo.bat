@@ -14,6 +14,10 @@ echo   2. Godot 4.8 Headless Zone Server (UDP Port 7777)
 echo   3. Client 1 (Aria / Warrior) + Client 2 (Ren / Samurai)
 echo ========================================================
 
+echo Loading new models and scripts into Godot. This takes a few seconds...
+"%GODOT_CONSOLE%" --headless --import --path "%ROOT_DIR%\game" >nul 2>&1
+if errorlevel 1 echo [WARNING] Godot could not load everything. Run scripts\import_hd_models.bat to see why.
+
 start "MMORPG Backend API (Port 3000)" /D "%ROOT_DIR%\backend" "%NODE_EXE%" --no-warnings src/server.ts
 timeout /t 1 /nobreak >nul
 
